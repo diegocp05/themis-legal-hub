@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { money } from "@/lib/catalog";
 import { type EventCategory, type EventRow, eventCategories, formatDateTime, formatEventDays, slugify } from "@/lib/data";
+import { downloadExcel } from "@/utils/exportExcel";
 import { EventPhotos } from "./event-photos";
 import { ErrorNote, Field, ImageInput, Panel, Toggle, inputClass } from "./form";
 
@@ -51,7 +52,7 @@ export function EventsAdmin() {
   return (
     <Panel
       title="Eventos"
-      subtitle="Divulgue eventos, defina inscrições gratuitas ou pagas e controle presenças e pagamentos."
+      subtitle="Divulgue eventos, defina inscrições gratuitas ou pagas e acompanhe os inscritos."
       action={
         <Button onClick={() => setForm({ mode: "new" })}>
           <Plus /> Novo evento
@@ -311,17 +312,11 @@ function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => voi
     });
   }, [rows, q, payFilter, isPaidEvent]);
 
-  const checkedIn = rows.filter((r) => r.checked_in_at).length;
   const paidCount = rows.filter((r) => r.payment_status === "pago").length;
   const pendingCount = rows.length - paidCount;
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["admin"] });
-  };
-
-  const toggleCheckIn = async (id: string, value: boolean) => {
-    await supabase.from("registrations").update({ checked_in_at: value ? new Date().toISOString() : null }).eq("id", id);
-    refresh();
   };
 
   const togglePayment = async (id: string, currentStatus?: string) => {
@@ -336,34 +331,36 @@ function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => voi
     refresh();
   };
 
-  const exportCsv = () => {
-    const header = isPaidEvent
-      ? ["Nome", "E-mail", "RA", "Inscrito em", "Pagamento", "Presença"]
-      : ["Nome", "E-mail", "RA", "Inscrito em", "Presença"];
-    const lines = rows.map((r) => {
-      const base = [r.full_name, r.email, r.ra, formatDateTime(r.created_at)];
-      if (isPaidEvent) base.push(r.payment_status === "pago" ? "Pago" : "Pendente");
-      base.push(r.checked_in_at ? "Presente" : "Ausente");
-      return base;
-    });
-    const csv = [header, ...lines].map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `inscritos-${event.slug}.csv` });
-    a.click();
-    URL.revokeObjectURL(url);
+  const exportExcel = () => {
+    downloadExcel(
+      `inscritos-${event.slug}.xlsx`,
+      "Inscritos",
+      visible.map((r) => {
+        const base: Record<string, string | number> = {
+          Nome: r.full_name,
+          "E-mail": r.email,
+          RA: r.ra,
+          "Data da inscrição": formatDateTime(r.created_at),
+        };
+        if (isPaidEvent) {
+          base.Pagamento = r.payment_status === "pago" ? "Pago" : "Pendente";
+        }
+        return base;
+      })
+    );
   };
 
   return (
     <Panel
       title={`Inscritos · ${event.title}`}
-      subtitle={`${rows.length}${event.capacity ? ` de ${event.capacity} vagas` : " inscritos"} · ${checkedIn} presença${checkedIn === 1 ? "" : "s"} confirmada${checkedIn === 1 ? "" : "s"}`}
+      subtitle={`${rows.length}${event.capacity ? ` de ${event.capacity} vagas` : " inscritos"}`}
       action={
         <div className="flex gap-2">
           <Button variant="outline" onClick={onBack}>
             <ArrowLeft /> Voltar
           </Button>
-          <Button onClick={exportCsv} disabled={!rows.length}>
-            <Download /> Exportar CSV
+          <Button onClick={exportExcel} disabled={!visible.length}>
+            <Download /> Exportar Excel
           </Button>
         </div>
       }
@@ -409,21 +406,20 @@ function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => voi
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px] text-left text-sm">
+        <table className="w-full min-w-[600px] text-left text-sm">
           <thead className="bg-muted text-xs uppercase text-muted-foreground">
             <tr>
               <th className="px-5 py-3">Nome</th>
               <th className="px-5 py-3">E-mail</th>
               <th className="px-5 py-3">RA</th>
               {isPaidEvent && <th className="px-5 py-3">Pagamento</th>}
-              <th className="px-5 py-3">Presença</th>
               <th className="px-5 py-3" />
             </tr>
           </thead>
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={isPaidEvent ? 6 : 5} className="px-5 py-8">
+                <td colSpan={isPaidEvent ? 5 : 4} className="px-5 py-8">
                   <div className="h-8 animate-pulse rounded bg-muted" />
                 </td>
               </tr>
@@ -452,9 +448,6 @@ function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => voi
                       </button>
                     </td>
                   )}
-                  <td className="px-5 py-4">
-                    <Toggle label={r.checked_in_at ? "Presente" : "Ausente"} checked={!!r.checked_in_at} onChange={(x) => toggleCheckIn(r.id, x)} />
-                  </td>
                   <td className="px-5 py-4 text-right">
                     <Button variant="ghost" size="icon" className="text-destructive" onClick={() => remove(r.id, r.full_name)} aria-label={`Remover ${r.full_name}`}>
                       <Trash2 size={16} />
@@ -465,7 +458,7 @@ function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => voi
             })}
             {!isLoading && visible.length === 0 && (
               <tr>
-                <td colSpan={isPaidEvent ? 6 : 5} className="px-5 py-8 text-center text-muted-foreground">
+                <td colSpan={isPaidEvent ? 5 : 4} className="px-5 py-8 text-center text-muted-foreground">
                   {rows.length ? "Nenhum inscrito encontrado." : "Ainda não há inscritos neste evento."}
                 </td>
               </tr>
