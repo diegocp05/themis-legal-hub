@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { CheckCircle2, Clock, Copy, MessageCircle, PackageCheck, Search, ShoppingBag } from "lucide-react";
+import { CheckCircle2, Clock, Copy, Lock, MessageCircle, PackageCheck, Search, ShoppingBag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -43,45 +43,60 @@ const stepOrder: OrderStatus[] = ["aguardando_pagamento", "pago", "aguardando_re
 
 export function MyOrdersPage() {
   const { codigo, email: emailParam } = Route.useSearch();
-  const { data: userData } = useCurrentUser();
+  const { data: userData, isLoading: authLoading } = useCurrentUser();
   const { settings } = useSiteSettings();
 
-  const [queryText, setQueryText] = useState(codigo || emailParam || "");
+  const loggedEmail = userData?.user?.email?.toLowerCase() ?? "";
+  const isAdmin = !!userData?.isAdmin;
+
+  const [codeInput, setCodeInput] = useState(codigo || "");
+  const [emailInput, setEmailInput] = useState(emailParam || "");
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const searchOrders = async (termRaw: string) => {
-    const term = termRaw.trim();
-    if (!term) return;
+  // Busca automática exclusiva para o e-mail do próprio usuário logado
+  const fetchOwnOrders = async (ownEmail: string) => {
     setLoading(true);
     setSearched(true);
-
-    const isCode = /^da-\d+/i.test(term);
-    let req = supabase
+    const { data } = await supabase
       .from("orders")
       .select("id, code, full_name, email, status, total, payment_method, created_at, order_items(id, product_name, size, quantity, unit_price)")
+      .ilike("email", ownEmail)
       .order("created_at", { ascending: false });
 
-    if (isCode) {
-      req = req.ilike("code", term);
-    } else {
-      req = req.ilike("email", term.toLowerCase());
-    }
+    setOrders((data as OrderWithItems[]) ?? []);
+    setLoading(false);
+  };
 
-    const { data } = await req;
+  // Busca para visitante sem login: exige código + e-mail juntos para proteger a privacidade
+  const fetchGuestOrder = async (codeRaw: string, emailRaw: string) => {
+    const cleanCode = codeRaw.trim().toUpperCase();
+    const cleanEmail = emailRaw.trim().toLowerCase();
+    if (!cleanCode || !cleanEmail) return;
+
+    setLoading(true);
+    setSearched(true);
+    const { data } = await supabase
+      .from("orders")
+      .select("id, code, full_name, email, status, total, payment_method, created_at, order_items(id, product_name, size, quantity, unit_price)")
+      .ilike("code", cleanCode)
+      .ilike("email", cleanEmail)
+      .order("created_at", { ascending: false });
+
     setOrders((data as OrderWithItems[]) ?? []);
     setLoading(false);
   };
 
   useEffect(() => {
-    const initial = codigo || emailParam || userData?.user?.email || "";
-    if (initial && !searched) {
-      setQueryText(initial);
-      searchOrders(initial);
+    if (authLoading) return;
+    if (loggedEmail) {
+      fetchOwnOrders(loggedEmail);
+    } else if (codigo && emailParam && !searched) {
+      fetchGuestOrder(codigo, emailParam);
     }
-  }, [codigo, emailParam, userData?.user?.email]);
+  }, [authLoading, loggedEmail, codigo, emailParam]);
 
   const waDigits = (settings.whatsapp_number ?? "").replace(/\D/g, "");
   const pixKey = settings.pix_key || "00.000.000/0001-00";
@@ -93,32 +108,44 @@ export function MyOrdersPage() {
         <p className="text-sm font-bold uppercase text-gold">Acompanhamento de compras</p>
         <h1 className="mt-1 text-3xl font-bold">Meus Pedidos</h1>
         <p className="mt-2 text-muted-foreground">
-          Consulte pelo protocolo do pedido (ex.: <span className="font-mono font-bold text-foreground">DA-123456</span>) ou pelo e-mail usado na compra para acompanhar a confirmação do pagamento e a liberação para retirada.
+          {loggedEmail
+            ? `Exibindo exclusivamente os pedidos vinculados à conta ${loggedEmail}.`
+            : "Para sua privacidade, informe o protocolo do pedido (DA-XXXXXX) junto com o e-mail usado na compra."}
         </p>
       </div>
 
-      {/* Formulário de Busca */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          searchOrders(queryText);
-        }}
-        className="mt-6 flex max-w-xl gap-2"
-      >
-        <div className="relative flex-1">
-          <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      {/* Consulta protegida apenas para visitantes sem login */}
+      {!authLoading && !loggedEmail && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            fetchGuestOrder(codeInput, emailInput);
+          }}
+          className="mt-6 grid max-w-2xl gap-2 sm:grid-cols-[180px_1fr_auto]"
+        >
           <input
             required
-            value={queryText}
-            onChange={(e) => setQueryText(e.target.value)}
-            placeholder="Digite seu e-mail ou código DA-000000"
-            className="h-12 w-full rounded-lg border border-input bg-card pl-10 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+            value={codeInput}
+            onChange={(e) => setCodeInput(e.target.value)}
+            placeholder="Protocolo DA-000000"
+            className="h-12 rounded-lg border border-input bg-card px-3 font-mono text-sm uppercase outline-none focus:ring-2 focus:ring-ring"
           />
-        </div>
-        <Button type="submit" size="lg" disabled={loading}>
-          {loading ? "Buscando..." : "Consultar"}
-        </Button>
-      </form>
+          <div className="relative">
+            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input
+              required
+              type="email"
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              placeholder="E-mail usado na compra"
+              className="h-12 w-full rounded-lg border border-input bg-card pl-10 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <Button type="submit" size="lg" disabled={loading}>
+            {loading ? "Buscando..." : "Consultar"}
+          </Button>
+        </form>
+      )}
 
       {/* Fluxo Visual do Processo */}
       <div className="mt-8 grid gap-3 rounded-xl border border-border bg-card p-4 text-xs sm:grid-cols-4">
@@ -159,7 +186,9 @@ export function MyOrdersPage() {
             <ShoppingBag size={32} className="mx-auto text-muted-foreground" />
             <h2 className="mt-3 text-lg font-bold">Nenhum pedido encontrado</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Confira se o e-mail ou código do pedido foi digitado exatamente como no momento da compra.
+              {loggedEmail
+                ? "Você ainda não realizou nenhum pedido com este e-mail."
+                : "Confira se o protocolo e o e-mail informados correspondem ao mesmo pedido."}
             </p>
             <Button asChild variant="outline" className="mt-5">
               <Link to="/produtos">Ir para a loja</Link>
@@ -236,7 +265,7 @@ export function MyOrdersPage() {
                 </ul>
               </div>
 
-              {/* Ações e Comunicação Direta */}
+              {/* Ações e Comunicação Direta (ocultas para conta Admin) */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   {order.status === "aguardando_pagamento" && (
@@ -259,30 +288,36 @@ export function MyOrdersPage() {
                   )}
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  {order.status === "aguardando_pagamento" && order.payment_method === "pix" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(pixPayload).catch(() => undefined);
-                        setCopiedId(order.id);
-                        setTimeout(() => setCopiedId(null), 2000);
-                      }}
-                    >
-                      <Copy size={14} /> {copiedId === order.id ? "PIX Copiado!" : "Copiar PIX"}
-                    </Button>
-                  )}
-                  {waDigits && (
-                    <Button asChild size="sm" variant={order.status === "aguardando_pagamento" ? "default" : "outline"}>
-                      <a href={`https://wa.me/${waDigits}?text=${waText}`} target="_blank" rel="noreferrer">
-                        <MessageCircle size={14} />
-                        {order.status === "aguardando_pagamento" ? "Enviar comprovante no WhatsApp" : "Falar com o DA"}
-                      </a>
-                    </Button>
-                  )}
-                </div>
+                {!isAdmin ? (
+                  <div className="flex flex-wrap gap-2">
+                    {order.status === "aguardando_pagamento" && order.payment_method === "pix" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(pixPayload).catch(() => undefined);
+                          setCopiedId(order.id);
+                          setTimeout(() => setCopiedId(null), 2000);
+                        }}
+                      >
+                        <Copy size={14} /> {copiedId === order.id ? "PIX Copiado!" : "Copiar PIX"}
+                      </Button>
+                    )}
+                    {waDigits && (
+                      <Button asChild size="sm" variant={order.status === "aguardando_pagamento" ? "default" : "outline"}>
+                        <a href={`https://wa.me/${waDigits}?text=${waText}`} target="_blank" rel="noreferrer">
+                          <MessageCircle size={14} />
+                          {order.status === "aguardando_pagamento" ? "Enviar comprovante no WhatsApp" : "Falar com o DA"}
+                        </a>
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <Lock size={13} /> Visualização de administrador (gerencie na aba Diretoria &gt; Pedidos)
+                  </span>
+                )}
               </div>
             </article>
           );

@@ -20,16 +20,11 @@ export const pageFields = [
   { key: "events_title", group: "Eventos", label: "Título", long: false },
   { key: "events_text", group: "Eventos", label: "Texto", long: true },
   { key: "events_empty", group: "Eventos", label: "Aviso quando não há evento", long: true },
-  { key: "events_certificate_title", group: "Eventos", label: "Título do atalho de certificado", long: false },
-  { key: "events_certificate_text", group: "Eventos", label: "Texto do atalho de certificado", long: true },
   { key: "events_past_title", group: "Eventos", label: "Título dos eventos passados", long: false },
   { key: "products_label", group: "Produtos", label: "Chamada", long: false },
   { key: "products_title", group: "Produtos", label: "Título", long: false },
   { key: "products_text", group: "Produtos", label: "Texto", long: true },
   { key: "products_empty", group: "Produtos", label: "Aviso quando não há produto", long: true },
-  { key: "certificates_title", group: "Certificados", label: "Título", long: false },
-  { key: "certificates_text", group: "Certificados", label: "Texto", long: true },
-  { key: "certificates_empty", group: "Certificados", label: "Aviso quando não há certificado", long: true },
 ] as const;
 
 export type PageKey = (typeof pageFields)[number]["key"];
@@ -50,18 +45,13 @@ export const pageDefaults: Record<PageKey, string> = {
   home_notice_label: "Aviso importante",
   events_label: "Agenda do DA",
   events_title: "Eventos",
-  events_text: "Todas as inscrições são gratuitas. Escolha um evento e garanta sua vaga.",
+  events_text: "Confira a agenda oficial do Diretório Acadêmico. Escolha um evento e faça sua inscrição online.",
   events_empty: "Nenhum evento programado no momento. Fique de olho nos avisos do DA!",
-  events_certificate_title: "Foi num evento?",
-  events_certificate_text: "Baixe o certificado com o e-mail e o RA da inscrição.",
   events_past_title: "Já rolou",
   products_label: "Loja oficial",
   products_title: "Produtos sob encomenda",
   products_text: "Escolha seu modelo e tamanho. Produzimos cada lote após o encerramento das encomendas.",
   products_empty: "Nenhum produto disponível no momento. Volte em breve!",
-  certificates_title: "Emita seu certificado",
-  certificates_text: "Disponível para quem teve a presença confirmada no evento. Use o mesmo e-mail e RA da inscrição.",
-  certificates_empty: "Nenhum certificado disponível no momento.",
 };
 
 export function pageText(content: Record<PageKey, string> | undefined, key: PageKey) {

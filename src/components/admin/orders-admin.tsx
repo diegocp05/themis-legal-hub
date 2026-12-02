@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { money } from "@/lib/catalog";
 import { formatDateTime } from "@/lib/data";
 import { type OrderStatus, orderStatusBadge, orderStatusLabel } from "@/lib/orders";
+import { downloadExcel } from "@/utils/exportExcel";
 import { Panel, inputClass } from "./form";
 
 const statuses = Constants.public.Enums.order_status.filter((s) => s !== "em_producao");
@@ -89,22 +90,20 @@ export function OrdersAdmin() {
     }
   };
 
-  const exportCsv = () => {
-    const header = ["Código", "Data", "Aluno", "E-mail", "Itens", "Total", "Status"];
-    const lines = visible.map((o) => [
-      o.code,
-      formatDateTime(o.created_at),
-      o.full_name,
-      o.email,
-      o.order_items.map((it) => `${it.quantity}x ${it.product_name}${it.size ? ` (${it.size})` : ""}`).join(" | "),
-      Number(o.total).toFixed(2).replace(".", ","),
-      orderStatusLabel[o.status],
-    ]);
-    const csv = [header, ...lines].map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
-    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `pedidos-da-${new Date().toISOString().slice(0, 10)}.csv` });
-    a.click();
-    URL.revokeObjectURL(url);
+  const exportExcel = () => {
+    downloadExcel(
+      `pedidos-da-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      "Pedidos",
+      visible.map((o) => ({
+        Protocolo: o.code,
+        Data: formatDateTime(o.created_at),
+        Aluno: o.full_name,
+        "E-mail": o.email,
+        Itens: o.order_items.map((it) => `${it.quantity}x ${it.product_name}${it.size ? ` (${it.size})` : ""}`).join(" | "),
+        "Total (R$)": Number(o.total).toFixed(2).replace(".", ","),
+        Status: orderStatusLabel[o.status],
+      }))
+    );
   };
 
   const waDigits = (settings.whatsapp_number ?? "").replace(/\D/g, "");
@@ -114,8 +113,8 @@ export function OrdersAdmin() {
       title="Pedidos"
       subtitle="Controle financeiro, baixa em lote e acompanhamento das retiradas presenciais."
       action={
-        <Button variant="outline" size="sm" onClick={exportCsv} disabled={!visible.length}>
-          <Download size={15} /> Exportar planilha
+        <Button variant="outline" size="sm" onClick={exportExcel} disabled={!visible.length}>
+          <Download size={15} /> Exportar Excel
         </Button>
       }
     >

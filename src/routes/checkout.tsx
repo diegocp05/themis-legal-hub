@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { CheckCircle2, Copy, CreditCard, MapPin, QrCode, RefreshCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Copy, CreditCard, MapPin, MessageCircle, QrCode, RefreshCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -129,6 +129,16 @@ function CheckoutPage() {
     setSubmitting(false);
     setOrderCode(code);
     queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+
+    // Abre automaticamente o WhatsApp do DA com o resumo do pedido pronto para envio do comprovante
+    const waDigits = (settings.whatsapp_number ?? "").replace(/\D/g, "");
+    if (waDigits) {
+      const waMsg = encodeURIComponent(
+        `Olá, Diretório Acadêmico! Acabei de fazer o pedido *${code}* (${product.name}${chosenSize ? ` - Tam. ${chosenSize}` : ""}) no valor de *${money(total)}* em nome de *${fullName.trim()}* (RA: ${ra.trim()}). Segue meu comprovante de pagamento:`
+      );
+      window.open(`https://wa.me/${waDigits}?text=${waMsg}`, "_blank", "noopener,noreferrer");
+    }
+
     setStage("paid");
   };
 
@@ -151,19 +161,19 @@ function CheckoutPage() {
             </p>
           )}
           <p className="mt-3 text-sm text-muted-foreground">
-            Seu pedido foi enviado para a diretoria como <strong>Aguardando pagamento</strong>. Envie o comprovante pelo WhatsApp abaixo e acompanhe a liberação para retirada na sede do DA.
+            Seu pedido foi enviado para a diretoria como <strong>Aguardando pagamento</strong>. Caso o WhatsApp não tenha aberto automaticamente, clique no botão abaixo para enviar seu comprovante.
           </p>
 
           <div className="mt-6 grid gap-3">
             {waDigits && (
               <Button asChild size="lg" className="w-full">
                 <a href={`https://wa.me/${waDigits}?text=${waMsg}`} target="_blank" rel="noreferrer">
-                  Enviar comprovante no WhatsApp do DA
+                  <MessageCircle size={18} /> Enviar comprovante no WhatsApp do DA
                 </a>
               </Button>
             )}
             <Button asChild size="lg" variant="outline" className="w-full">
-              <Link to="/pedidos" search={{ codigo: orderCode }}>
+              <Link to="/pedidos" search={{ codigo: orderCode, email: email.trim().toLowerCase() }}>
                 Acompanhar status do pedido
               </Link>
             </Button>
