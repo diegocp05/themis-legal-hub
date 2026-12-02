@@ -343,7 +343,7 @@ function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => voi
           "Data da inscrição": formatDateTime(r.created_at),
         };
         if (isPaidEvent) {
-          base.Pagamento = r.payment_status === "pago" ? "Pago" : "Pendente";
+          base["Pagamento"] = r.payment_status === "pago" ? "Pago" : "Pendente";
         }
         return base;
       })
