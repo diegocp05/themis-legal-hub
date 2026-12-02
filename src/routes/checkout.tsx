@@ -133,25 +133,44 @@ function CheckoutPage() {
   };
 
   if (stage === "paid") {
+    const waDigits = (settings.whatsapp_number ?? "").replace(/\D/g, "");
+    const waMsg = encodeURIComponent(
+      `Olá, Diretório Acadêmico! Acabei de fazer o pedido *${orderCode}* (${product.name}${chosenSize ? ` - Tam. ${chosenSize}` : ""}) no valor de *${money(total)}* em nome de *${fullName.trim()}* (RA: ${ra.trim()}). Segue meu comprovante de pagamento:`
+    );
+
     return (
       <div className="app-container grid min-h-[70vh] place-items-center py-12">
-        <div className="max-w-lg text-center">
+        <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-6 text-center shadow-sm sm:p-8">
           <span className="mx-auto grid size-20 place-items-center rounded-full bg-success-soft text-success">
             <CheckCircle2 size={42} />
           </span>
           <h1 className="mt-5 text-3xl font-bold">Pedido registrado!</h1>
           {orderCode && (
-            <p className="mt-3 inline-block rounded-lg border border-gold/40 bg-card px-4 py-2 font-mono text-lg font-extrabold text-primary">
+            <p className="mt-3 inline-block rounded-lg border border-gold/40 bg-background px-4 py-2 font-mono text-lg font-extrabold text-primary">
               Protocolo: {orderCode}
             </p>
           )}
-          <p className="mt-3 text-muted-foreground">
-            Seu pedido já aparece no painel da diretoria como <strong>Aguardando pagamento</strong>.
+          <p className="mt-3 text-sm text-muted-foreground">
+            Seu pedido foi enviado para a diretoria como <strong>Aguardando pagamento</strong>. Envie o comprovante pelo WhatsApp abaixo e acompanhe a liberação para retirada na sede do DA.
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Guarde o código acima para apresentar na retirada presencial na sede do DA assim que o pagamento for confirmado.
-          </p>
-          <Button asChild size="lg" className="mt-7 w-full"><Link to="/produtos">Voltar para a loja</Link></Button>
+
+          <div className="mt-6 grid gap-3">
+            {waDigits && (
+              <Button asChild size="lg" className="w-full">
+                <a href={`https://wa.me/${waDigits}?text=${waMsg}`} target="_blank" rel="noreferrer">
+                  Enviar comprovante no WhatsApp do DA
+                </a>
+              </Button>
+            )}
+            <Button asChild size="lg" variant="outline" className="w-full">
+              <Link to="/pedidos" search={{ codigo: orderCode }}>
+                Acompanhar status do pedido
+              </Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm" className="w-full text-muted-foreground">
+              <Link to="/produtos">Voltar para a loja</Link>
+            </Button>
+          </div>
         </div>
       </div>
     );

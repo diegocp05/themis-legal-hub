@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Award, CalendarDays, ChevronRight, Images, MapPin } from "lucide-react";
+import { CalendarDays, ChevronRight, Images, MapPin } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { type EventCategory, type EventRow, categoryLabel, eventCategories, formatEventDays, hasEnded, isRegistrationOpen, usePublishedEvents } from "@/lib/data";
 import { pageText, usePageContent } from "@/lib/pages";
 import hero from "@/assets/semana-juridica.jpg";
@@ -10,7 +9,7 @@ export const Route = createFileRoute("/eventos/")({
   head: () => ({
     meta: [
       { title: "Eventos — Sistema Têmis" },
-      { name: "description", content: "Eventos do Diretório Acadêmico de Direito com inscrição gratuita." },
+      { name: "description", content: "Eventos do Diretório Acadêmico de Direito com inscrição online." },
       { property: "og:title", content: "Eventos — Sistema Têmis" },
       { property: "og:description", content: "Palestras, debates e encontros do DA de Direito." },
       { property: "og:type", content: "website" },
@@ -63,19 +62,6 @@ function EventsPage() {
       {!isLoading && visible.length === 0 && (
         <p className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">{pageText(pages, "events_empty")}</p>
       )}
-
-      <section className="mt-10 flex flex-wrap items-center gap-4 rounded-xl border border-gold/40 bg-card p-5">
-        <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-primary text-gold">
-          <Award size={22} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="font-bold">{pageText(pages, "events_certificate_title")}</h2>
-          <p className="text-sm text-muted-foreground">{pageText(pages, "events_certificate_text")}</p>
-        </div>
-        <Button asChild variant="outline" className="w-full sm:w-auto">
-          <Link to="/certificados">Emitir certificado</Link>
-        </Button>
-      </section>
 
       {past.length > 0 && (
         <>
@@ -140,11 +126,6 @@ function PastEventCard({ event }: { event: EventRow }) {
           <Link to="/eventos/$slug" params={{ slug: event.slug }} search={{ aba: "fotos" }} className="inline-flex items-center gap-1 text-xs font-bold text-primary">
             <Images size={13} /> Ver fotos
           </Link>
-          {event.certificate_enabled && (
-            <Link to="/certificados" search={{ evento: event.slug }} className="inline-flex items-center gap-1 text-xs font-bold text-primary">
-              <Award size={13} /> Emitir certificado
-            </Link>
-          )}
         </div>
       </div>
     </article>

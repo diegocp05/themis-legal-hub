@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { CalendarDays, Check, Copy, Download, Home, LogIn, LogOut, Package, QrCode, Scale, ShieldCheck, X } from "lucide-react";
+import { CalendarDays, Check, Copy, Download, Home, LogIn, LogOut, Package, QrCode, Scale, ShieldCheck, ShoppingBag, X } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ const SITE_URL = "https://themis-legal-hub.vercel.app";
 const publicNav = [
   { to: "/", label: "Início", icon: Home },
   { to: "/produtos", label: "Produtos", icon: Package },
+  { to: "/pedidos", label: "Pedidos", icon: ShoppingBag },
   { to: "/eventos", label: "Eventos", icon: CalendarDays },
 ] as const;
 

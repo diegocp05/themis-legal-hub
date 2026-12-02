@@ -1,16 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Award, CalendarDays, Download, Eye, EyeOff, Images, Pencil, Plus, Search, Star, Trash2, UsersRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, CheckCircle2, Clock, Download, Eye, EyeOff, Images, Pencil, Plus, Search, Star, Trash2, UsersRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { templateReady } from "@/lib/certificate";
+import { money } from "@/lib/catalog";
 import { type EventCategory, type EventRow, eventCategories, formatDateTime, formatEventDays, slugify } from "@/lib/data";
-import { CertificateModel, useCertificateTemplate } from "./certificate-model";
 import { EventPhotos } from "./event-photos";
 import { ErrorNote, Field, ImageInput, Panel, Toggle, inputClass } from "./form";
 
-type AdminEvent = EventRow & { registrations: { count: number }[] };
+type EventWithPrice = EventRow & { price?: number | null };
+type AdminEvent = EventWithPrice & { registrations: { count: number }[] };
 
 function useAdminEvents() {
   return useQuery({
@@ -25,10 +25,9 @@ function useAdminEvents() {
 
 export function EventsAdmin() {
   const { data: events = [], isLoading } = useAdminEvents();
-  const [form, setForm] = useState<{ mode: "new" } | { mode: "edit"; event: EventRow } | null>(null);
-  const [attendees, setAttendees] = useState<EventRow | null>(null);
-  const [gallery, setGallery] = useState<EventRow | null>(null);
-  const [model, setModel] = useState(false);
+  const [form, setForm] = useState<{ mode: "new" } | { mode: "edit"; event: EventWithPrice } | null>(null);
+  const [attendees, setAttendees] = useState<EventWithPrice | null>(null);
+  const [gallery, setGallery] = useState<EventWithPrice | null>(null);
   const { data: photoRows = [] } = useQuery({
     queryKey: ["admin", "event-photos"],
     queryFn: async () => {
@@ -41,9 +40,8 @@ export function EventsAdmin() {
 
   if (attendees) return <Attendees event={attendees} onBack={() => setAttendees(null)} />;
   if (gallery) return <EventPhotos event={gallery} onBack={() => setGallery(null)} />;
-  if (model) return <CertificateModel onBack={() => setModel(false)} />;
 
-  const remove = async (e: EventRow) => {
+  const remove = async (e: EventWithPrice) => {
     if (!window.confirm(`Excluir "${e.title}"? As inscrições e as fotos deste evento também serão apagadas.`)) return;
     await supabase.from("events").delete().eq("id", e.id);
     queryClient.invalidateQueries({ queryKey: ["admin"] });
@@ -53,18 +51,11 @@ export function EventsAdmin() {
   return (
     <Panel
       title="Eventos"
-      subtitle="Divulgue eventos e acompanhe os inscritos."
+      subtitle="Divulgue eventos, defina inscrições gratuitas ou pagas e controle presenças e pagamentos."
       action={
-        <div className="flex flex-wrap gap-2">
-          {!form && (
-            <Button variant="outline" onClick={() => setModel(true)}>
-              <Award /> Modelo do certificado
-            </Button>
-          )}
-          <Button onClick={() => setForm({ mode: "new" })}>
-            <Plus /> Novo evento
-          </Button>
-        </div>
+        <Button onClick={() => setForm({ mode: "new" })}>
+          <Plus /> Novo evento
+        </Button>
       }
     >
       {form && <EventForm key={form.mode === "edit" ? form.event.id : "new"} initial={form.mode === "edit" ? form.event : null} onDone={() => setForm(null)} />}
@@ -77,6 +68,7 @@ export function EventsAdmin() {
         {events.map((e) => {
           const count = e.registrations[0]?.count ?? 0;
           const photoCount = photoRows.filter((photo) => photo.event_id === e.id).length;
+          const price = Number(e.price ?? 0);
           return (
             <li key={e.id} className="flex flex-wrap items-center gap-3 p-4 sm:flex-nowrap sm:gap-4 sm:px-5">
               {e.image_url ? (
@@ -93,9 +85,9 @@ export function EventsAdmin() {
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
                   {formatEventDays(e)} · {count}
-                  {e.capacity ? `/${e.capacity}` : ""} inscritos
+                  {e.capacity ? `/${e.capacity}` : ""} inscritos · {price > 0 ? money(price) : "Gratuito"}
                 </p>
-                <div className="mt-1 flex gap-1.5">
+                <div className="mt-1 flex flex-wrap gap-1.5">
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                       e.published ? "bg-success-soft text-success" : "bg-muted text-muted-foreground"
@@ -104,14 +96,11 @@ export function EventsAdmin() {
                     {e.published ? <Eye size={11} /> : <EyeOff size={11} />}
                     {e.published ? "Publicado" : "Rascunho"}
                   </span>
+                  <span className="rounded-full bg-navy-soft px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
+                    {price > 0 ? `Pago · ${money(price)}` : "Gratuito"}
+                  </span>
                   {!e.registration_open && (
                     <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">Inscrições fechadas</span>
-                  )}
-                  {e.certificate_enabled && (
-                    <span className="rounded-full bg-navy-soft px-2 py-0.5 text-[10px] font-bold uppercase text-primary">
-                      Certificado · {formatHours(e.certificate_complementary_hours ?? e.certificate_hours)}h compl.
-                      {e.certificate_mandatory_hours != null ? ` · ${formatHours(e.certificate_mandatory_hours)}h obrig.` : ""}
-                    </span>
                   )}
                 </div>
               </div>
@@ -138,16 +127,10 @@ export function EventsAdmin() {
   );
 }
 
-const formatHours = (value: number | null) => (value == null ? "" : String(value).replace(".", ","));
-const parseHours = (value: string) => {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  return Number.parseFloat(trimmed.replace(",", "."));
-};
 const toLocalInput = (iso: string | null) => (iso ? format(new Date(iso), "yyyy-MM-dd'T'HH:mm") : "");
 const fromLocalInput = (value: string) => (value ? new Date(value).toISOString() : null);
 
-function EventForm({ initial, onDone }: { initial: EventRow | null; onDone: () => void }) {
+function EventForm({ initial, onDone }: { initial: EventWithPrice | null; onDone: () => void }) {
   const queryClient = useQueryClient();
   const { data: schedule } = useQuery({
     queryKey: ["admin", "schedule", initial?.id],
@@ -166,45 +149,37 @@ function EventForm({ initial, onDone }: { initial: EventRow | null; onDone: () =
     starts_at: toLocalInput(initial?.starts_at ?? null),
     ends_at: toLocalInput(initial?.ends_at ?? null),
     capacity: initial?.capacity?.toString() ?? "",
+    price: initial?.price ? Number(initial.price).toFixed(2).replace(".", ",") : "0,00",
     image_url: initial?.image_url ?? null,
     published: initial?.published ?? false,
     featured: initial?.featured ?? false,
     registration_open: initial?.registration_open ?? true,
     category: initial?.category ?? ("faculdade" as EventCategory),
     registration_closes_at: toLocalInput(initial?.registration_closes_at ?? null),
-    certificate_enabled: initial?.certificate_enabled ?? false,
-    certificate_complementary_hours: formatHours(initial?.certificate_complementary_hours ?? initial?.certificate_hours ?? null),
-    certificate_mandatory_hours: formatHours(initial?.certificate_mandatory_hours ?? null),
   });
   const [scheduleText, setScheduleText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const templateQuery = useCertificateTemplate();
   const scheduleValue = scheduleText ?? (schedule ?? []).map((s) => s.label).join("\n");
   const set = <K extends keyof typeof v>(key: K, value: (typeof v)[K]) => setV((cur) => ({ ...cur, [key]: value }));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const complementary = parseHours(v.certificate_complementary_hours);
-    const mandatory = parseHours(v.certificate_mandatory_hours);
-    if ((complementary != null && (!Number.isFinite(complementary) || complementary <= 0)) || (mandatory != null && (!Number.isFinite(mandatory) || mandatory <= 0)))
-      return setError("Informe as horas com um número maior que zero, ex.: 3 ou 1,5.");
-    if (v.certificate_enabled && complementary == null)
-      return setError("Informe pelo menos as horas complementares antes de liberar o certificado.");
-    if (v.certificate_enabled && !initial?.certificate_enabled) {
-      if (templateQuery.isLoading) return setError("Aguarde o modelo do certificado carregar.");
-      if (!templateReady(templateQuery.data))
-        return setError("Salve o modelo do certificado com o nome e a assinatura do presidente do DA, do coordenador e do presidente da Atlética.");
+    const parsedPrice = v.price.trim() ? Number.parseFloat(v.price.replace(/\./g, "").replace(",", ".")) : 0;
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      return setError("Informe um valor válido para a inscrição (ex.: 0,00 para gratuito ou 25,00).");
     }
+
     setBusy(true);
     setError("");
     const payload = {
       category: v.category,
       registration_closes_at: fromLocalInput(v.registration_closes_at),
-      certificate_enabled: v.certificate_enabled,
-      certificate_complementary_hours: complementary,
-      certificate_mandatory_hours: mandatory,
-      certificate_hours: complementary,
+      certificate_enabled: false,
+      certificate_complementary_hours: null,
+      certificate_mandatory_hours: null,
+      certificate_hours: null,
+      price: parsedPrice,
       title: v.title.trim(),
       slug: slugify(v.slug || v.title),
       summary: v.summary.trim() || null,
@@ -219,17 +194,12 @@ function EventForm({ initial, onDone }: { initial: EventRow | null; onDone: () =
       registration_open: v.registration_open,
     };
     const res = initial
-      ? await supabase.from("events").update(payload).eq("id", initial.id).select("id").single()
-      : await supabase.from("events").insert(payload).select("id").single();
+      ? await supabase.from("events").update(payload as any).eq("id", initial.id).select("id").single()
+      : await supabase.from("events").insert(payload as any).select("id").single();
     if (res.error) {
       setBusy(false);
-      const constraint = res.error.code === "23514" ? res.error.message : "";
       return setError(
-        constraint.includes("certificate_signers_missing")
-          ? "Salve o modelo do certificado com as três assinaturas antes de liberar."
-          : constraint.includes("certificate_not_ready")
-          ? "Informe as horas e conclua as assinaturas antes de liberar o certificado."
-          : res.error.code === "23505"
+        res.error.code === "23505"
           ? "Já existe um evento com esse endereço (slug)."
           : res.error.code === "23514"
           ? "Confira as datas: o término deve ser depois do início."
@@ -275,14 +245,17 @@ function EventForm({ initial, onDone }: { initial: EventRow | null; onDone: () =
           ))}
         </select>
       </Field>
-      <Field label="Inscrições até" hint="opcional; depois disso o formulário fecha sozinho">
-        <input type="datetime-local" value={v.registration_closes_at} onChange={(e) => set("registration_closes_at", e.target.value)} className={inputClass} />
+      <Field label="Valor da inscrição (R$)" hint="deixe 0,00 para evento gratuito">
+        <input inputMode="decimal" value={v.price} onChange={(e) => set("price", e.target.value)} placeholder="0,00" className={inputClass} />
       </Field>
       <Field label="Local">
         <input value={v.location} onChange={(e) => set("location", e.target.value)} placeholder="Auditório Central" className={inputClass} />
       </Field>
       <Field label="Vagas" hint="deixe vazio para ilimitado">
         <input type="number" min={1} value={v.capacity} onChange={(e) => set("capacity", e.target.value)} className={inputClass} />
+      </Field>
+      <Field label="Inscrições até" hint="opcional; depois disso o formulário fecha sozinho" className="sm:col-span-2">
+        <input type="datetime-local" value={v.registration_closes_at} onChange={(e) => set("registration_closes_at", e.target.value)} className={inputClass} />
       </Field>
       <Field label="Resumo" hint="aparece no destaque da Home" className="sm:col-span-2">
         <input maxLength={200} value={v.summary} onChange={(e) => set("summary", e.target.value)} className={inputClass} />
@@ -298,28 +271,7 @@ function EventForm({ initial, onDone }: { initial: EventRow | null; onDone: () =
         <Toggle label="Publicado no site" checked={v.published} onChange={(x) => set("published", x)} />
         <Toggle label="Inscrições abertas" checked={v.registration_open} onChange={(x) => set("registration_open", x)} />
         <Toggle label="Destaque na Home" checked={v.featured} onChange={(x) => set("featured", x)} />
-        <Toggle
-          label="Emitir certificado para presentes"
-          checked={v.certificate_enabled}
-          onChange={(x) => {
-            if (x && !templateReady(templateQuery.data)) {
-              setError("Salve o modelo do certificado com as três assinaturas antes de liberar.");
-              return;
-            }
-            setError("");
-            set("certificate_enabled", x);
-          }}
-        />
-        <p className="text-xs font-normal text-muted-foreground">
-          A liberação copia o modelo assinado pelo presidente do DA, pelo coordenador e pelo presidente da Atlética. Sem essas assinaturas o certificado não vale.
-        </p>
       </div>
-      <Field label="Horas complementares" hint="Do 1º ao 3º ano o certificado usa só este valor. A liberação vale depois do término do evento.">
-        <input inputMode="decimal" value={v.certificate_complementary_hours} onChange={(e) => set("certificate_complementary_hours", e.target.value)} placeholder="10" className={inputClass} />
-      </Field>
-      <Field label="Horas obrigatórias" hint="Opcional · Opção do 4º e do 5º ano. Pode ser diferente das complementares.">
-        <input inputMode="decimal" value={v.certificate_mandatory_hours} onChange={(e) => set("certificate_mandatory_hours", e.target.value)} placeholder="8" className={inputClass} />
-      </Field>
       <ErrorNote text={error} />
       <div className="flex gap-2 sm:col-span-2">
         <Button type="submit" disabled={busy}>
@@ -333,23 +285,36 @@ function EventForm({ initial, onDone }: { initial: EventRow | null; onDone: () =
   );
 }
 
-function Attendees({ event, onBack }: { event: EventRow; onBack: () => void }) {
+function Attendees({ event, onBack }: { event: EventWithPrice; onBack: () => void }) {
   const queryClient = useQueryClient();
   const [q, setQ] = useState("");
+  const [payFilter, setPayFilter] = useState<"todos" | "pago" | "pendente">("todos");
+  const price = Number(event.price ?? 0);
+  const isPaidEvent = price > 0;
+
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["admin", "registrations", event.id],
     queryFn: async () => {
       const { data, error } = await supabase.from("registrations").select("*").eq("event_id", event.id).order("created_at");
       if (error) throw error;
-      return data;
+      return data as Array<(typeof data)[number] & { payment_status?: string }>;
     },
   });
+
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
-    if (!term) return rows;
-    return rows.filter((r) => r.full_name.toLowerCase().includes(term) || r.email.includes(term) || r.ra.toLowerCase().includes(term));
-  }, [rows, q]);
+    return rows.filter((r) => {
+      const status = r.payment_status === "pago" ? "pago" : "pendente";
+      if (isPaidEvent && payFilter !== "todos" && status !== payFilter) return false;
+      if (!term) return true;
+      return r.full_name.toLowerCase().includes(term) || r.email.includes(term) || r.ra.toLowerCase().includes(term);
+    });
+  }, [rows, q, payFilter, isPaidEvent]);
+
   const checkedIn = rows.filter((r) => r.checked_in_at).length;
+  const paidCount = rows.filter((r) => r.payment_status === "pago").length;
+  const pendingCount = rows.length - paidCount;
+
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["admin"] });
   };
@@ -358,14 +323,29 @@ function Attendees({ event, onBack }: { event: EventRow; onBack: () => void }) {
     await supabase.from("registrations").update({ checked_in_at: value ? new Date().toISOString() : null }).eq("id", id);
     refresh();
   };
+
+  const togglePayment = async (id: string, currentStatus?: string) => {
+    const next = currentStatus === "pago" ? "pendente" : "pago";
+    await supabase.from("registrations").update({ payment_status: next } as any).eq("id", id);
+    refresh();
+  };
+
   const remove = async (id: string, name: string) => {
     if (!window.confirm(`Remover a inscrição de ${name}?`)) return;
     await supabase.from("registrations").delete().eq("id", id);
     refresh();
   };
+
   const exportCsv = () => {
-    const header = ["Nome", "E-mail", "RA", "Inscrito em", "Presença"];
-    const lines = rows.map((r) => [r.full_name, r.email, r.ra, formatDateTime(r.created_at), r.checked_in_at ? "Presente" : "Ausente"]);
+    const header = isPaidEvent
+      ? ["Nome", "E-mail", "RA", "Inscrito em", "Pagamento", "Presença"]
+      : ["Nome", "E-mail", "RA", "Inscrito em", "Presença"];
+    const lines = rows.map((r) => {
+      const base = [r.full_name, r.email, r.ra, formatDateTime(r.created_at)];
+      if (isPaidEvent) base.push(r.payment_status === "pago" ? "Pago" : "Pendente");
+      base.push(r.checked_in_at ? "Presente" : "Ausente");
+      return base;
+    });
     const csv = [header, ...lines].map((cols) => cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\r\n");
     const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `inscritos-${event.slug}.csv` });
@@ -388,19 +368,54 @@ function Attendees({ event, onBack }: { event: EventRow; onBack: () => void }) {
         </div>
       }
     >
-      <div className="border-b border-border p-4 sm:px-5">
+      {isPaidEvent && (
+        <div className="grid grid-cols-3 gap-3 border-b border-border bg-muted/30 p-4 sm:px-5">
+          <div className="rounded-lg border border-border bg-card p-3">
+            <p className="text-[11px] font-bold uppercase text-muted-foreground">Valor unitário</p>
+            <p className="mt-1 text-lg font-bold">{money(price)}</p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <p className="text-[11px] font-bold uppercase text-muted-foreground">Pagos ({paidCount})</p>
+            <p className="mt-1 text-lg font-bold text-success">{money(paidCount * price)}</p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <p className="text-[11px] font-bold uppercase text-muted-foreground">Pendentes ({pendingCount})</p>
+            <p className="mt-1 text-lg font-bold text-gold">{money(pendingCount * price)}</p>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3 border-b border-border p-4 sm:px-5">
         <div className="relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nome, e-mail ou RA" className={`${inputClass} pl-9`} />
         </div>
+        {isPaidEvent && (
+          <div className="flex gap-2">
+            {(["todos", "pago", "pendente"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setPayFilter(f)}
+                className={`rounded-full border px-3 py-1 text-xs font-bold ${
+                  payFilter === f ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground"
+                }`}
+              >
+                {f === "todos" ? "Todos" : f === "pago" ? "Pagos" : "Pendentes"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[680px] text-left text-sm">
           <thead className="bg-muted text-xs uppercase text-muted-foreground">
             <tr>
               <th className="px-5 py-3">Nome</th>
               <th className="px-5 py-3">E-mail</th>
               <th className="px-5 py-3">RA</th>
+              {isPaidEvent && <th className="px-5 py-3">Pagamento</th>}
               <th className="px-5 py-3">Presença</th>
               <th className="px-5 py-3" />
             </tr>
@@ -408,32 +423,49 @@ function Attendees({ event, onBack }: { event: EventRow; onBack: () => void }) {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={5} className="px-5 py-8">
+                <td colSpan={isPaidEvent ? 6 : 5} className="px-5 py-8">
                   <div className="h-8 animate-pulse rounded bg-muted" />
                 </td>
               </tr>
             )}
-            {visible.map((r) => (
-              <tr key={r.id} className="border-t border-border">
-                <td className="px-5 py-4 font-bold">
-                  {r.full_name}
-                  <p className="text-xs font-normal text-muted-foreground">{formatDateTime(r.created_at)}</p>
-                </td>
-                <td className="px-5 py-4 text-muted-foreground">{r.email}</td>
-                <td className="px-5 py-4 font-mono text-xs font-bold">{r.ra}</td>
-                <td className="px-5 py-4">
-                  <Toggle label={r.checked_in_at ? "Presente" : "Ausente"} checked={!!r.checked_in_at} onChange={(x) => toggleCheckIn(r.id, x)} />
-                </td>
-                <td className="px-5 py-4 text-right">
-                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => remove(r.id, r.full_name)} aria-label={`Remover ${r.full_name}`}>
-                    <Trash2 size={16} />
-                  </Button>
-                </td>
-              </tr>
-            ))}
+            {visible.map((r) => {
+              const isPaid = r.payment_status === "pago";
+              return (
+                <tr key={r.id} className="border-t border-border">
+                  <td className="px-5 py-4 font-bold">
+                    {r.full_name}
+                    <p className="text-xs font-normal text-muted-foreground">{formatDateTime(r.created_at)}</p>
+                  </td>
+                  <td className="px-5 py-4 text-muted-foreground">{r.email}</td>
+                  <td className="px-5 py-4 font-mono text-xs font-bold">{r.ra}</td>
+                  {isPaidEvent && (
+                    <td className="px-5 py-4">
+                      <button
+                        type="button"
+                        onClick={() => togglePayment(r.id, r.payment_status)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                          isPaid ? "bg-success-soft text-success" : "bg-amber-500/15 text-amber-500 hover:bg-amber-500/25"
+                        }`}
+                      >
+                        {isPaid ? <CheckCircle2 size={13} /> : <Clock size={13} />}
+                        {isPaid ? "Pago" : "Confirmar PIX"}
+                      </button>
+                    </td>
+                  )}
+                  <td className="px-5 py-4">
+                    <Toggle label={r.checked_in_at ? "Presente" : "Ausente"} checked={!!r.checked_in_at} onChange={(x) => toggleCheckIn(r.id, x)} />
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <Button variant="ghost" size="icon" className="text-destructive" onClick={() => remove(r.id, r.full_name)} aria-label={`Remover ${r.full_name}`}>
+                      <Trash2 size={16} />
+                    </Button>
+                  </td>
+                </tr>
+              );
+            })}
             {!isLoading && visible.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-5 py-8 text-center text-muted-foreground">
+                <td colSpan={isPaidEvent ? 6 : 5} className="px-5 py-8 text-center text-muted-foreground">
                   {rows.length ? "Nenhum inscrito encontrado." : "Ainda não há inscritos neste evento."}
                 </td>
               </tr>
